@@ -105,6 +105,7 @@ def test_search_history_formats_preview_updates_buffer_and_deduplicates(monkeypa
             prompt_calls.append({'items': items, 'options': options})
             return items[0]
 
+    monkeypatch.setattr(fzf_history_module, 'WIN', False)
     monkeypatch.setattr(fzf_history_module, 'Fzf', PromptingFzf)
     monkeypatch.setattr(
         fzf_history_module,
@@ -143,10 +144,41 @@ def test_search_history_formats_preview_updates_buffer_and_deduplicates(monkeypa
     assert event.current_buffer.cursor_position == len('SELECT  1\nFROM dual')
 
 
-def test_highlight_command_without_sql_colors_uses_the_named_style() -> None:
+def test_highlight_command_without_sql_colors_uses_the_named_style(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fzf_history_module, 'WIN', False)
+
     command = fzf_history_module.highlight_command('monokai style', {'prompt': '#ff0000'})
 
     assert command == "pygmentize -l mysql -P 'style=monokai style'"
+
+
+@pytest.mark.parametrize(
+    ('windows', 'shell', 'quote'),
+    [
+        (True, None, '"'),
+        (True, '', '"'),
+        (True, '/usr/bin/bash', "'"),
+        (False, None, "'"),
+    ],
+)
+def test_highlight_command_quotes_for_the_shell_of_fzf(
+    monkeypatch: pytest.MonkeyPatch,
+    windows: bool,
+    shell: str | None,
+    quote: str,
+) -> None:
+    monkeypatch.setattr(fzf_history_module, 'WIN', windows)
+    monkeypatch.setattr(preview_formatter, '__file__', r'C:\R&D\preview_formatter.py')
+    if shell is None:
+        monkeypatch.delenv('SHELL', raising=False)
+    else:
+        monkeypatch.setenv('SHELL', shell)
+
+    command = fzf_history_module.highlight_command('native', {'sql.keyword': '#ff0000'})
+
+    assert command.startswith('pygmentize ')
+    assert rf' {quote}C:\R&D\preview_formatter.py:preview_formatter{quote} ' in command
+    assert command.endswith(f' {quote}Token.Keyword=#ff0000{quote}')
 
 
 @pytest.mark.parametrize(
@@ -158,7 +190,14 @@ def test_highlight_command_without_sql_colors_uses_the_named_style() -> None:
         ('xterm', '', ['34m']),
     ],
 )
-def test_highlight_command_applies_sql_colors(tmp_path: Path, term: str, colorterm: str, expected_codes: list[str]) -> None:
+def test_highlight_command_applies_sql_colors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    term: str,
+    colorterm: str,
+    expected_codes: list[str],
+) -> None:
+    monkeypatch.setattr(fzf_history_module, 'WIN', False)
     cli_style = {'sql.keyword': '#123456', 'sql.number.integer': 'bg:#ffffff #654321'}
     command = shlex.split(fzf_history_module.highlight_command('native', cli_style))
     assert command[0] == 'pygmentize'

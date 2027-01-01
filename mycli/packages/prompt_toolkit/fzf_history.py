@@ -1,3 +1,4 @@
+import os
 import re
 import shlex
 from shutil import which
@@ -5,6 +6,7 @@ from shutil import which
 from prompt_toolkit import search
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
 
+from mycli.compat import WIN
 from mycli.packages.integrations.fzf.fzf import Fzf
 from mycli.packages.prompt_toolkit.history import FileHistoryWithTimestamp
 from mycli.packages.prompt_toolkit.style import sql_color_overrides
@@ -20,6 +22,11 @@ def highlight_command(style: str, cli_style: dict[str, str]) -> str:
         command += ['-x', '-f', f'{preview_formatter.__file__}:preview_formatter']
         for token_name, color in colors.items():
             command += ['-P', f'{token_name}={color}']
+    if WIN and not os.environ.get('SHELL'):
+        # Without $SHELL, fzf uses cmd.exe by default, where only double quotes work.  Quote
+        # every argument, since characters such as "&" are special in paths without spaces.
+        # Do not quote the command itself, which PowerShell would read as a string.
+        return ' '.join([command[0], *(f'"{argument}"' for argument in command[1:])])
     return shlex.join(command)
 
 
